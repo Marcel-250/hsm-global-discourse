@@ -1,0 +1,557 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// User and Authentication Models
+model User {
+  id            String     @id @default(cuid())
+  email         String?    @unique
+  emailVerified DateTime?
+  name          String?
+  image         String?
+  password      String?
+  role          UserRole   @default(USER)
+  isActive      Boolean    @default(true)
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  profile              Profile?
+  publications         Publication[]
+  submissions          Submission[]
+  munApplications      MunApplication[]
+  certificates         Certificate[]
+  feedback             Feedback[]
+  connections          UserConnection[] @relation("follower")
+  followers            UserConnection[] @relation("following")
+  news                 News[]
+  events               Event[]
+  accounts             Account[]
+  sessions             Session[]
+
+  @@index([email])
+}
+
+model Account {
+  id                 String  @id @default(cuid())
+  userId             String
+  type               String
+  provider           String
+  providerAccountId  String
+  refresh_token      String?
+  access_token       String?
+  expires_at         Int?
+  token_type         String?
+  scope              String?
+  id_token           String?
+  session_state      String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// Profile Model
+model Profile {
+  id                 String   @id @default(cuid())
+  userId             String   @unique
+  bio                String?
+  firstName          String?
+  lastName           String?
+  avatar             String?
+  phoneNumber        String?
+  country            String?
+  school             String?
+  university         String?
+  areasOfInterest    String? // comma-separated interests
+  publicUrl          String?  @unique @default(cuid()) // for public portfolio URL
+  
+  // Social/Academic Links
+  socialLinks        String?  // JSON string { linkedin, twitter, instagram, etc }
+  
+  // Participation records
+  munParticipations   MunParticipationRecord[]
+  debateParticipations DebateParticipationRecord[]
+  publicSpeakingRecords PublicSpeakingRecord[]
+  
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// Publications System
+model Publication {
+  id              String    @id @default(cuid())
+  title           String
+  slug            String    @unique
+  description     String?
+  content         String
+  authorId        String
+  category        PublicationType
+  abstract        String?
+  tags            String? // comma-separated tags
+  coverImage      String?
+  pdfUrl          String?
+  status          PublicationStatus @default(DRAFT)
+  viewCount       Int       @default(0)
+  publishedAt     DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  author          User      @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([authorId])
+  @@index([status])
+}
+
+enum PublicationType {
+  RESEARCH_PAPER
+  ARTICLE
+  IDEAS_OPINIONS
+  MUN_RESOURCES
+}
+
+enum PublicationStatus {
+  DRAFT
+  SUBMITTED
+  UNDER_REVIEW
+  PUBLISHED
+  REJECTED
+}
+
+// Academy System
+model Course {
+  id            String   @id @default(cuid())
+  title         String
+  slug          String   @unique
+  description   String?
+  courseType    CourseType
+  thumbnail     String?
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  lessons       Lesson[]
+  materials     Material[]
+  assignments   Assignment[]
+
+  @@index([courseType])
+}
+
+enum CourseType {
+  MUN
+  DEBATE
+  PUBLIC_SPEAKING
+}
+
+model Lesson {
+  id          String   @id @default(cuid())
+  courseId    String
+  title       String
+  description String?
+  order       Int
+  content     String?
+  videoUrl    String?
+  duration    Int?     // in minutes
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  course      Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  materials   Material[]
+
+  @@index([courseId])
+  @@index([order])
+}
+
+model Material {
+  id          String   @id @default(cuid())
+  courseId    String
+  lessonId    String?
+  title       String
+  description String?
+  fileUrl     String
+  fileType    String   // pdf, document, video, link
+  order       Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  course      Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  lesson      Lesson?  @relation(fields: [lessonId], references: [id], onDelete: SetNull)
+
+  @@index([courseId])
+  @@index([lessonId])
+}
+
+model Assignment {
+  id          String   @id @default(cuid())
+  courseId    String
+  title       String
+  description String?
+  dueDate     DateTime?
+  rubric      String? // JSON with rubric details
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  course      Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  submissions Submission[]
+
+  @@index([courseId])
+}
+
+// Submissions System
+model Submission {
+  id              String   @id @default(cuid())
+  assignmentId    String
+  userId          String
+  title           String
+  content         String?
+  fileUrl         String?
+  status          SubmissionStatus @default(DRAFT)
+  score           Int?
+  
+  // For MUN/Debate/Public Speaking
+  category        SubmissionCategory?
+  topic           String?
+  submittedAt     DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  assignment      Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  user            User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  feedback        Feedback[]
+  certificate     Certificate?
+
+  @@unique([assignmentId, userId])
+  @@index([userId])
+  @@index([status])
+  @@index([assignmentId])
+}
+
+enum SubmissionStatus {
+  DRAFT
+  SUBMITTED
+  UNDER_REVIEW
+  REVISION_REQUIRED
+  APPROVED
+  REJECTED
+}
+
+enum SubmissionCategory {
+  MUN
+  DEBATE
+  PUBLIC_SPEAKING
+}
+
+model Feedback {
+  id            String   @id @default(cuid())
+  submissionId  String
+  authorId      String
+  comment       String
+  rating        Int?     // 1-5
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  submission    Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  author        User       @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([submissionId])
+  @@index([authorId])
+}
+
+// MUN System
+model MunSession {
+  id              String   @id @default(cuid())
+  title           String
+  description     String?  @db.Text
+  year            Int
+  startDate       DateTime
+  endDate         DateTime
+  registrationDeadline DateTime
+  isActive        Boolean  @default(false)
+  agendaDocument  String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  committees      Committee[]
+  applications    MunApplication[]
+  topics          MunTopic[]
+
+  @@index([isActive])
+}
+
+model Committee {
+  id              String   @id @default(cuid())
+  munSessionId    String
+  name            String   // Security Council, General Assembly, etc
+  description     String?  @db.Text
+  createdAt       DateTime @default(now())
+
+  munSession      MunSession @relation(fields: [munSessionId], references: [id], onDelete: Cascade)
+  countries       Country[]
+  applications    MunApplication[]
+  topics          MunTopic[]
+
+  @@unique([munSessionId, name])
+  @@index([munSessionId])
+}
+
+model Country {
+  id              String   @id @default(cuid())
+  committeeId     String
+  name            String
+  flag            String?
+  isAvailable     Boolean  @default(true)
+  createdAt       DateTime @default(now())
+
+  committee       Committee @relation(fields: [committeeId], references: [id], onDelete: Cascade)
+  applications    MunApplication[]
+
+  @@unique([committeeId, name])
+  @@index([committeeId])
+}
+
+model MunTopic {
+  id              String   @id @default(cuid())
+  munSessionId    String
+  committeeId     String?
+  title           String
+  description     String?  @db.Text
+  backgroundGuide String?  @db.Text
+  documents       String[] // array of document URLs
+  createdAt       DateTime @default(now())
+
+  munSession      MunSession @relation(fields: [munSessionId], references: [id], onDelete: Cascade)
+  committee       Committee? @relation(fields: [committeeId], references: [id], onDelete: SetNull)
+
+  @@index([munSessionId])
+  @@index([committeeId])
+}
+
+model MunApplication {
+  id              String   @id @default(cuid())
+  userId          String
+  munSessionId    String
+  committeeId     String?
+  countryId       String?
+  status          MunApplicationStatus @default(PENDING)
+  experience      String?  @db.Text
+  motivation      String?  @db.Text
+  approvedAt      DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  user            User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  munSession      MunSession @relation(fields: [munSessionId], references: [id], onDelete: Cascade)
+  committee       Committee? @relation(fields: [committeeId], references: [id])
+  country         Country?   @relation(fields: [countryId], references: [id])
+  workspace       MunWorkspace?
+
+  @@unique([userId, munSessionId])
+  @@index([userId])
+  @@index([munSessionId])
+  @@index([status])
+}
+
+enum MunApplicationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  ASSIGNED
+}
+
+model MunWorkspace {
+  id                    String   @id @default(cuid())
+  applicationId         String   @unique
+  countryResearch       String?  @db.Text
+  positionPaperUrl      String?
+  openingSpeechUrl      String?
+  arguments             String?  @db.Text // JSON array
+  allies                String?  @db.Text // JSON array
+  workingPaper          String?  @db.Text
+  draftResolution       String?  @db.Text
+  preparationNotes      String?  @db.Text
+  lastModified          DateTime @updatedAt
+
+  application           MunApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  @@index([applicationId])
+}
+
+model PositionPaper {
+  id                String   @id @default(cuid())
+  applicationId     String?
+  userId            String?
+  munSessionId      String?
+  title             String
+  content           String?  @db.Text
+  fileUrl           String?
+  topic             String?
+  status            SubmissionStatus @default(DRAFT)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([userId])
+  @@index([munSessionId])
+}
+
+// Certificate System
+model Certificate {
+  id                String   @id @default(cuid())
+  userId            String
+  submissionId      String   @unique
+  certificateId     String   @unique @default(cuid())
+  certificateUrl    String?
+  program           CertificateProgram
+  topic             String
+  grade             String?  // A, B, C, or percentage
+  qrCode            String?
+  verificationUrl   String?  @unique
+  issuedAt          DateTime @default(now())
+  createdAt         DateTime @default(now())
+
+  user              User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  submission        Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([certificateId])
+}
+
+enum CertificateProgram {
+  MUN
+  DEBATE
+  PUBLIC_SPEAKING
+}
+
+// Participation Records
+model MunParticipationRecord {
+  id          String   @id @default(cuid())
+  profileId   String
+  sessionYear Int
+  committee   String
+  country     String
+  awards      String[]
+  notes       String?
+  createdAt   DateTime @default(now())
+
+  profile     Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([profileId])
+}
+
+model DebateParticipationRecord {
+  id          String   @id @default(cuid())
+  profileId   String
+  topic       String?
+  level       String?
+  awards      String[]
+  notes       String?
+  createdAt   DateTime @default(now())
+
+  profile     Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([profileId])
+}
+
+model PublicSpeakingRecord {
+  id          String   @id @default(cuid())
+  profileId   String
+  topic       String
+  event       String?
+  awards      String[]
+  notes       String?
+  createdAt   DateTime @default(now())
+
+  profile     Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([profileId])
+}
+
+// News and Events
+model News {
+  id          String   @id @default(cuid())
+  title       String
+  slug        String   @unique
+  content     String   @db.Text
+  imageUrl    String?
+  authorId    String
+  status      NewsStatus @default(PUBLISHED)
+  viewCount   Int       @default(0)
+  publishedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  author      User      @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([authorId])
+  @@index([status])
+}
+
+enum NewsStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+model Event {
+  id          String   @id @default(cuid())
+  title       String
+  slug        String   @unique
+  description String?  @db.Text
+  eventDate   DateTime
+  location    String?
+  imageUrl    String?
+  authorId    String
+  registrationUrl String?
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  author      User      @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([authorId])
+  @@index([eventDate])
+  @@index([isActive])
+}
+
+// User Connections / Social
+model UserConnection {
+  id          String   @id @default(cuid())
+  followerId  String
+  followingId String
+  createdAt   DateTime @default(now())
+
+  follower    User     @relation("follower", fields: [followerId], references: [id], onDelete: Cascade)
+  following   User     @relation("following", fields: [followingId], references: [id], onDelete: Cascade)
+
+  @@unique([followerId, followingId])
+  @@index([followerId])
+  @@index([followingId])
+}
+
+// Enums
+enum UserRole {
+  GUEST
+  USER
+  ADMIN
+  MODERATOR
+}
